@@ -1,0 +1,15 @@
+{
+  "appId": "com.clayclock.app",
+  "appName": "Clay Clock",
+  "webDir": "www",
+  "backgroundColor": "#F3F0E9",
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_alarm",
+      "iconColor": "#C2613F"
+    }
+  },
+  "android": {
+    "allowMixedContent": true
+  }
+}
