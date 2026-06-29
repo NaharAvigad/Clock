@@ -1,5 +1,5 @@
 /* =====================================================================
-   Clay Clock — native bridge (Capacitor)
+   Clock — native bridge (Capacitor)
    Replaces window.Native with real implementations when running inside
    the Android app. Falls back to Web Audio + localStorage in a browser.
    ===================================================================== */

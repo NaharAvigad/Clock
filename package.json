@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "A warm, minimal clock app — alarms, world clock, timer and stopwatch — packaged for Android with Capacitor.",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "sync": "cap sync",
     "open:android": "cap open android",

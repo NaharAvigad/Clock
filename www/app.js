@@ -1,5 +1,5 @@
 /* =====================================================================
-   Clay Clock — app logic
+   Clock — app logic
    Runs in a plain browser AND inside the Capacitor (Android) shell.
    All native features go through the global `Native` object, which is
    replaced with real implementations by native.js when available.
