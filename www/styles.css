@@ -148,9 +148,10 @@ body{background:radial-gradient(120% 80% at 50% -10%, #ECE6DA 0%, var(--bg) 55%)
 .picker{position:relative;height:var(--ph);display:flex;justify-content:center;gap:4px;margin:6px 0 14px;
   -webkit-mask:linear-gradient(transparent,#000 24%,#000 76%,transparent);mask:linear-gradient(transparent,#000 24%,#000 76%,transparent)}
 .picker .bar{position:absolute;top:calc(50% - 22px);left:18px;right:18px;height:44px;background:var(--surface);border-radius:14px;z-index:0}
-.col{height:var(--ph);overflow-y:scroll;scroll-snap-type:y mandatory;scrollbar-width:none;text-align:center;z-index:1;width:78px}
+.col{height:var(--ph);overflow-y:scroll;scrollbar-width:none;text-align:center;z-index:1;width:78px;
+  touch-action:none;overscroll-behavior:contain;user-select:none;-webkit-user-select:none}
 .col::-webkit-scrollbar{display:none}
-.col .it{height:var(--pi);line-height:var(--pi);scroll-snap-align:center;font-size:26px;font-weight:300;color:var(--ink-3);transition:color .15s;font-variant-numeric:tabular-nums}
+.col .it{height:var(--pi);line-height:var(--pi);font-size:26px;font-weight:300;color:var(--ink-3);transition:color .15s;font-variant-numeric:tabular-nums}
 .col .it.sel{color:var(--ink);font-weight:400}
 .colon{align-self:center;font-size:28px;font-weight:300;color:var(--ink);z-index:1}
 
@@ -211,18 +212,22 @@ body{background:radial-gradient(120% 80% at 50% -10%, #ECE6DA 0%, var(--bg) 55%)
 .mini .row .no{background:var(--surface);color:var(--ink-2);border:1px solid var(--line)}
 .mini .row .danger{background:var(--clay-tint);color:var(--clay-deep)}
 
-/* full-screen alarm ringing overlay */
-.ringing{position:absolute;inset:0;z-index:40;background:radial-gradient(120% 80% at 50% 0%, #C2613F 0%, #A94E30 60%, #8E3F24 100%);
-  color:#fff;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:calc(40px + var(--safe-top)) 30px calc(40px + var(--safe-bottom))}
-.ringing.show{display:flex}
-.ring-anim{margin-bottom:18px;animation:swing 1s ease-in-out infinite}
-.ring-anim svg{width:78px;height:78px}
-@keyframes swing{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(12deg)}}
-.rtime{font-size:72px;font-weight:200;letter-spacing:-2px;font-variant-numeric:tabular-nums;line-height:1}
-.rlabel{font-size:18px;font-weight:500;opacity:.9;margin-top:4px}
-.ractions{margin-top:auto;width:100%;display:flex;flex-direction:column;gap:12px}
-.ractions button{width:100%;padding:18px;border-radius:20px;font-size:17px;font-weight:700;cursor:pointer;border:none}
-.ractions .dismiss{background:#fff;color:var(--clay-deep)}
-.ractions .snooze{background:rgba(255,255,255,.18);color:#fff;border:1px solid rgba(255,255,255,.4)}
+/* full-screen alarm ringing overlay — dark lock-screen style, swipe up anywhere */
+.ringing{position:absolute;inset:0;z-index:40;background:linear-gradient(180deg, #2E3742 0%, #2A323C 55%, #252D36 100%);
+  color:#fff;display:none;touch-action:none;overscroll-behavior:contain;user-select:none}
+.ringing.show{display:block}
+.ring-inner{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
+  padding:calc(90px + var(--safe-top)) 30px calc(40px + var(--safe-bottom));will-change:transform}
+.rtop{display:flex;flex-direction:column;align-items:center;gap:8px}
+.rtime{font-size:88px;font-weight:200;letter-spacing:-2px;font-variant-numeric:tabular-nums;line-height:1}
+.rdate{font-size:16px;font-weight:400;opacity:.6;letter-spacing:.2px}
+.rlabel{font-size:15px;font-weight:500;opacity:.45;margin-top:6px}
 
-@media (prefers-reduced-motion:reduce){*{transition:none!important}.ring-anim{animation:none}}
+/* swipe-up-to-stop hint */
+.swipe-stop{display:flex;flex-direction:column;align-items:center;gap:10px}
+.swipe-chevron{color:#fff;opacity:.85;animation:chevup 1.7s ease-in-out infinite}
+.swipe-chevron svg{width:30px;height:30px}
+@keyframes chevup{0%,100%{transform:translateY(4px);opacity:.5}50%{transform:translateY(-4px);opacity:.95}}
+.swipe-hint{font-size:15px;font-weight:500;letter-spacing:.3px;opacity:.7}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important}.swipe-chevron{animation:none}}

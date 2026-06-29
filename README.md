@@ -15,8 +15,8 @@ A warm, minimal **clock app for Android** — alarms with folders, a world clock
 - **Keep ringing** — auto-repeat an alarm a few more times, X times every N minutes.
 - **Choose any sound built into your phone** — alarm tones, ringtones and notification sounds, with in-app preview. 🔊
 - Live **“next alarm in …”** countdown bar.
-- Full-screen **ringing screen** with **Stop** and **9-minute Snooze**.
-- Alarms fire in the background via **scheduled local notifications**; tapping the notification opens the ringing screen.
+- Full-screen **ringing screen** you silence by **swiping up** (no snooze).
+- Alarms fire via **exact AlarmManager alarms** that show a **full-screen ringing screen over the lock screen, even when the app is closed**.
 
 ### Clock
 - Large local time + date.
@@ -111,12 +111,15 @@ Copy that `app-debug.apk` to your phone (USB, Google Drive, email…), open it o
 ## 🔔 How alarms & sounds work (and current limits)
 
 - **Foreground (app open):** the app watches the clock and shows the ringing screen, playing your chosen phone ringtone on a loop through the **alarm audio stream**.
-- **Background / closed:** the app schedules **local notifications** at each alarm time (daily/weekly recurrence supported). When one fires you get a heads-up notification on the **Alarms** channel; tapping it opens the full ringing screen.
-- **Ringtones** come straight from `RingtoneManager` — the same alarm/ringtone/notification sounds your phone already has, via the custom `RingtonePlugin`.
+- **Background / closed / locked:** exact `AlarmManager` alarms (custom `AlarmScheduler` plugin) fire an `AlarmReceiver` that both posts a **full-screen-intent** notification and launches the ringing activity directly, so the ringing screen takes over **over the lock screen and over other apps**. Recurring alarms re-arm themselves after each fire, so they keep working without reopening the app.
+- **Ringtones** come straight from `RingtoneManager` — the same alarm/ringtone/notification sounds your phone already has, via the custom `RingtonePlugin` (shared audio engine with the receiver).
 
-**Good to know:**
-- Background notification sound uses the **Alarms notification channel** sound. To change that sound system-side, long-press the notification → channel settings. The *in-app* ringing screen always uses the exact ringtone you picked per alarm.
-- For a fully native “alarm clock” experience that takes over the locked screen even after days without opening the app, the next step would be Android's `AlarmManager` + a full-screen-intent foreground service. The current build uses scheduled notifications, which is reliable for everyday use and far simpler to maintain. This is a natural future enhancement.
+**For the ringing screen to take over reliably, grant these (the app asks on first launch):**
+- **Display over other apps** (`SYSTEM_ALERT_WINDOW`) — lets the ringing screen appear over other apps. Settings → Apps → Clay Clock → *Display over other apps* → allow.
+- **Alarms & reminders / exact alarms** — Settings prompt on Android 12+.
+- **Notifications** — required for the full-screen alarm.
+- On **Xiaomi/MIUI and similar** phones, also enable **Autostart** and **“Show on lock screen / display pop-up windows while running in background”** for Clay Clock, and set its battery saver to **No restrictions** — otherwise the system blocks background alarms.
+- **After a reboot**, open the app once so alarms re-arm.
 
 ---
 

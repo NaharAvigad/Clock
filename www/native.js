@@ -12,6 +12,9 @@
   const Ring = P.Ringtone;            // custom plugin (android/.../RingtonePlugin.java)
   const Bar = P.StatusBar;            // @capacitor/status-bar
   const AppP = P.App;                 // @capacitor/app
+  const Haptics = P.Haptics;          // @capacitor/haptics
+  const Alarm = P.AlarmScheduler;     // custom plugin (AlarmScheduler.java)
+  const REMINDER_BASE = 1900000000;   // notification id range reserved for reminders
 
   /* ---------- Web Audio fallback (browser + safety net) ---------- */
   let actx = null, loopId = null;
@@ -58,28 +61,36 @@
     stopBeep();
   }
 
-  /* ---------- storage ---------- */
+  /* ---------- storage ----------
+     Always mirror to BOTH Preferences (survives WebView cache clears) and
+     localStorage. On load, prefer whichever actually has data so the two
+     stores can never disagree and silently "lose" changes. */
   async function load() {
-    if (Prefs) { try { const { value } = await Prefs.get({ key: 'clayclock' }); return value ? JSON.parse(value) : null; } catch (e) {} }
+    let fromPrefs = null;
+    if (Prefs) { try { const { value } = await Prefs.get({ key: 'clayclock' }); if (value) fromPrefs = JSON.parse(value); } catch (e) {} }
+    if (fromPrefs) return fromPrefs;
     try { return JSON.parse(localStorage.getItem('clayclock') || 'null'); } catch (e) { return null; }
   }
   async function save(state) {
     const v = JSON.stringify(state);
-    if (Prefs) { try { await Prefs.set({ key: 'clayclock', value: v }); return; } catch (e) {} }
     try { localStorage.setItem('clayclock', v); } catch (e) {}
+    if (Prefs) { try { await Prefs.set({ key: 'clayclock', value: v }); } catch (e) {} }
   }
 
   /* ---------- notifications ---------- */
   async function requestPermissions() {
-    if (!LN) return;
-    try { await LN.requestPermissions(); } catch (e) {}
-    try {
-      await LN.createChannel({
-        id: 'alarms', name: 'Alarms',
-        description: 'Clock alarms', importance: 5,
-        visibility: 1, vibration: true
-      });
-    } catch (e) {}
+    if (LN) {
+      try { await LN.requestPermissions(); } catch (e) {}
+      try {
+        await LN.createChannel({
+          id: 'alarms', name: 'Alarms',
+          description: 'Clock alarms', importance: 5,
+          visibility: 1, vibration: true
+        });
+      } catch (e) {}
+    }
+    // overlay + exact-alarm access so the ringing screen can appear over other apps
+    if (Alarm && Alarm.requestReliableAlarms) { try { await Alarm.requestReliableAlarms(); } catch (e) {} }
   }
 
   function nextFire(a, now) {
@@ -97,45 +108,77 @@
   const nid = (id, k) => Math.abs((Number(id) * 16 + k) % 2000000000) || 1;
 
   async function scheduleAlarms(alarms) {
-    if (!LN) return;
-    try {
-      const pending = await LN.getPending();
-      if (pending && pending.notifications && pending.notifications.length)
-        await LN.cancel({ notifications: pending.notifications.map(n => ({ id: n.id })) });
-    } catch (e) {}
+    // The actual ringing is driven by exact AlarmManager alarms (full-screen,
+    // works when the app is closed). Fall back to plain notifications only if
+    // the native plugin isn't available (e.g. an older build).
+    if (Alarm && Alarm.arm) {
+      try {
+        await Alarm.arm({
+          alarms: (alarms || []).filter(a => a.on).map(a => ({
+            id: a.id, hour: a.h, minute: a.m, mode: a.mode,
+            days: a.days || [], rep: !!a.rep, every: a.every || 10, times: a.times || 1,
+            label: a.label || '', soundUri: (a.sound && a.sound.uri) || ''
+          }))
+        });
+      } catch (e) { console.warn('arm failed', e); }
+      // clear any ring notifications left pending by an older notification-based build
+      if (LN) {
+        try {
+          const pending = await LN.getPending();
+          const stale = ((pending && pending.notifications) || []).map(n => ({ id: n.id }));
+          if (stale.length) await LN.cancel({ notifications: stale });
+        } catch (e) {}
+      }
+    } else {
+      await scheduleViaNotifications(alarms);
+    }
+  }
 
+  // Fallback: schedule the ring itself as notifications (no full-screen).
+  async function scheduleViaNotifications(alarms) {
+    if (!LN) return;
     const now = new Date();
     const list = [];
     for (const a of (alarms || [])) {
       if (!a.on) continue;
       const body = `${String(a.h).padStart(2, '0')}:${String(a.m).padStart(2, '0')}`;
-      const base = {
-        title: a.label || 'Alarm', body,
-        channelId: 'alarms', smallIcon: 'ic_stat_alarm',
-        extra: { alarmId: a.id }, ongoing: false
-      };
-
+      const base = { title: a.label || 'Alarm', body, channelId: 'alarms', smallIcon: 'ic_stat_alarm', extra: { alarmId: a.id }, ongoing: false };
       if (a.mode === 'once') {
         const at = nextFire(a, now);
         if (at) list.push({ ...base, id: nid(a.id, 0), schedule: { at, allowWhileIdle: true } });
       } else if (a.mode === 'daily') {
         list.push({ ...base, id: nid(a.id, 0), schedule: { on: { hour: a.h, minute: a.m }, allowWhileIdle: true, repeats: true } });
       } else if (a.mode === 'custom') {
-        a.days.forEach((d, i) => list.push({
-          ...base, id: nid(a.id, i),
-          schedule: { on: { weekday: d + 1, hour: a.h, minute: a.m }, allowWhileIdle: true, repeats: true }
-        }));
+        a.days.forEach((d, i) => list.push({ ...base, id: nid(a.id, i), schedule: { on: { weekday: d + 1, hour: a.h, minute: a.m }, allowWhileIdle: true, repeats: true } }));
       }
-
-      // "Keep ringing": extra one-shot rings for the upcoming occurrence
       if (a.rep) {
         const first = nextFire(a, now);
-        if (first) for (let k = 1; k < a.times; k++) {
-          list.push({ ...base, id: nid(a.id, 100 + k), schedule: { at: new Date(first.getTime() + k * a.every * 60000), allowWhileIdle: true } });
-        }
+        if (first) for (let k = 1; k < a.times; k++) list.push({ ...base, id: nid(a.id, 100 + k), schedule: { at: new Date(first.getTime() + k * a.every * 60000), allowWhileIdle: true } });
       }
     }
-    if (list.length) { try { await LN.schedule({ notifications: list }); } catch (e) { console.warn('schedule failed', e); } }
+    try {
+      const pending = await LN.getPending();
+      const old = ((pending && pending.notifications) || []).filter(n => n.id < REMINDER_BASE).map(n => ({ id: n.id }));
+      if (old.length) await LN.cancel({ notifications: old });
+    } catch (e) {}
+    if (list.length) { try { await LN.schedule({ notifications: list }); } catch (e) {} }
+  }
+
+  async function dismissAlarm(id) {
+    if (Alarm && Alarm.dismiss) { try { await Alarm.dismiss({ id }); } catch (e) {} }
+  }
+  async function consumePendingRing() {
+    if (Alarm && Alarm.consumePending) {
+      try { const r = await Alarm.consumePending(); return (r && r.id != null) ? r.id : -1; } catch (e) {}
+    }
+    return -1;
+  }
+
+  /* ---------- haptic detent for the wheel pickers ---------- */
+  function tick() {
+    if (!Haptics) return;
+    try { Haptics.selectionChanged(); }
+    catch (e) { try { Haptics.impact({ style: 'LIGHT' }); } catch (e2) {} }
   }
 
   /* ---------- wire up ---------- */
@@ -144,7 +187,8 @@
     ready: Promise.resolve(),
     load, save,
     listRingtones, playSound, loopSound, stopSound,
-    scheduleAlarms, requestPermissions
+    scheduleAlarms, requestPermissions, tick,
+    dismissAlarm, consumePendingRing
   };
 
   // status bar styling for the light theme
@@ -160,10 +204,12 @@
     });
   }
 
-  // reschedule whenever the app returns to the foreground
+  // reschedule on resume; flush unsaved state when leaving the foreground
   if (AppP) {
     AppP.addListener('appStateChange', (st) => {
-      if (st.isActive && window.rescheduleAll) window.rescheduleAll();
+      if (st.isActive) { if (window.rescheduleAll) window.rescheduleAll(); }
+      else if (window.flushSave) window.flushSave();
     });
+    AppP.addListener('pause', () => { if (window.flushSave) window.flushSave(); });
   }
 })();

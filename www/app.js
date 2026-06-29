@@ -19,12 +19,67 @@ window.Native = window.Native || {
   loopSound: async () => {},      // ring until stopped
   stopSound: async () => {},
   scheduleAlarms: async () => {},
-  requestPermissions: async () => {}
+  requestPermissions: async () => {},
+  tick: () => {},                 // haptic detent (native only)
+  dismissAlarm: async () => {},   // stop a native alarm (native only)
+  consumePendingRing: async () => -1
 };
 
+/* ---------- wheel "click" feedback ----------
+   Plays the bundled mechanical-keyboard sample (click.mp3) per detent via Web
+   Audio so rapid scrolls overlap like real typing. Falls back to a synth tock
+   if the sample can't be decoded (e.g. file:// preview). */
+let uiCtx = null, clickBuf = null;
+function ensureUiCtx() {
+  if (!uiCtx) uiCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (uiCtx.state === 'suspended') uiCtx.resume();
+  return uiCtx;
+}
+function loadClick() {
+  try {
+    const a = ensureUiCtx();
+    fetch('click.mp3').then(r => r.arrayBuffer()).then(b => a.decodeAudioData(b))
+      .then(buf => { clickBuf = buf; }).catch(() => {});
+  } catch (e) {}
+}
+function synthClick(a) {
+  const t = a.currentTime, o = a.createOscillator(), g = a.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(900, t);
+  o.frequency.exponentialRampToValueAtTime(520, t + 0.03);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(0.07, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.04);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + 0.05);
+}
+function uiClick() {
+  try {
+    const a = ensureUiCtx();
+    if (clickBuf) {
+      const s = a.createBufferSource(); s.buffer = clickBuf;
+      s.playbackRate.value = 0.97 + Math.random() * 0.06;   // subtle variation so fast spins don't sound robotic
+      const g = a.createGain(); g.gain.value = 0.7;
+      s.connect(g).connect(a.destination); s.start();
+    } else {
+      synthClick(a);
+    }
+  } catch (e) {}
+}
+/* Detent feedback is rate-limited: a fast flick can cross dozens of rows per
+   second, and stacking that many click samples clips into a distorted buzz.
+   Capping the click + haptic to ~30/s keeps it crisp at any scroll speed. */
+let lastDetentT = 0;
+function wheelDetent() {
+  const now = performance.now();
+  if (now - lastDetentT < 80) return;   // hard cap ~12 clicks/s so fast spins stay clean
+  lastDetentT = now;
+  uiClick();
+  try { Native.tick(); } catch (e) {}
+}
+
 /* ---------- state ---------- */
-let chipOrder = ["all", "Wake up", "Work"];
-const folderList = () => chipOrder.filter(x => x !== 'all');
+let chipOrder = ["all", "Wake up", "Work", "none"];
+const folderList = () => chipOrder.filter(x => x !== 'all' && x !== 'none');
 let alarms = [
   { id: 1, h: 6,  m: 30, label: "Big day",   mode: "custom", days: [1,2,3,4,5], folder: "Wake up", rep: true,  every: 10, times: 5, on: true,  sound: null },
   { id: 2, h: 7,  m: 15, label: "Backup",    mode: "custom", days: [1,2,3,4,5], folder: "Wake up", rep: false, every: 10, times: 5, on: false, sound: null },
@@ -36,20 +91,25 @@ let activeFolder = "all", editId = null, collapsed = {};
 let ringtones = [{ title: 'Default alarm', uri: '' }];
 
 /* ---------- persistence ---------- */
-function snapshot() { return { chipOrder, alarms, collapsed, presets }; }
-let saveTimer = null;
-function persist() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => Native.save(snapshot()), 150);
-}
+function snapshot() { return { chipOrder, alarms, collapsed, presets, activeFolder }; }
+// Saves happen on discrete user actions, so write through immediately rather
+// than debouncing — a debounced save can be lost if the app is closed first.
+function persist() { Native.save(snapshot()); }
+function flushSave() { Native.save(snapshot()); }
+window.flushSave = flushSave;
 async function loadState() {
   const s = await Native.load();
   if (s && Array.isArray(s.alarms)) {
-    chipOrder = s.chipOrder || chipOrder;
+    chipOrder = Array.isArray(s.chipOrder) ? s.chipOrder.slice() : chipOrder;
     alarms = s.alarms;
     collapsed = s.collapsed || {};
     if (Array.isArray(s.presets)) presets = s.presets;
+    if (s.activeFolder) activeFolder = s.activeFolder;
   }
+  // migrate older saves that predate the draggable "all"/"none" chips
+  if (!chipOrder.includes('all')) chipOrder.unshift('all');
+  if (!chipOrder.includes('none')) chipOrder.push('none');
+  if (activeFolder !== 'all' && activeFolder !== 'none' && !folderList().includes(activeFolder)) activeFolder = 'all';
 }
 
 /* ---------- alarm rendering ---------- */
@@ -66,17 +126,18 @@ function chipDrag(tok) {
 }
 function chipsHTML() {
   let h = '';
+  const unc = alarms.filter(a => !a.folder).length;
   chipOrder.forEach(tok => {
     if (tok === 'all') {
       h += `<div class="chip ${activeFolder === 'all' ? 'active' : ''}" ${chipDrag('all')} onclick="pickFolder('all')">All<span class="ct">${alarms.length}</span></div>`;
+    } else if (tok === 'none') {
+      if (unc) h += `<div class="chip ${activeFolder === 'none' ? 'active' : ''}" ${chipDrag('none')} onclick="pickFolder('none')">Ungrouped<span class="ct">${unc}</span></div>`;
     } else {
       const f = tok, c = alarms.filter(a => a.folder === f).length, act = activeFolder === f;
       const dots = act ? `<span class="dots3" draggable="false" onclick="openChipMenu(event,'${esc(f)}')"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></span>` : '';
       h += `<div class="chip ${act ? 'active' : ''}" ${chipDrag(esc(f))} onclick="pickFolder('${esc(f)}')">${esc(f)}<span class="ct">${c}</span>${dots}</div>`;
     }
   });
-  const unc = alarms.filter(a => !a.folder).length;
-  if (unc) h += `<div class="chip ${activeFolder === 'none' ? 'active' : ''}" onclick="pickFolder('none')">Ungrouped<span class="ct">${unc}</span></div>`;
   h += `<div class="chip add" onclick="openFolderCreate()">+ Folder</div>`;
   return h;
 }
@@ -101,7 +162,9 @@ function renderAlarms() {
   const sc = document.getElementById('alarm-scroll');
   let html = "";
   if (activeFolder === 'all') {
-    [...folderList(), null].forEach(f => {
+    const order = chipOrder.filter(x => x !== 'all').map(x => x === 'none' ? null : x);
+    if (!order.includes(null)) order.push(null);
+    order.forEach(f => {
       const items = alarms.filter(a => a.folder === f);
       if (!items.length) return;
       const name = f || "Ungrouped", col = collapsed[name];
@@ -198,39 +261,158 @@ function closeFolderMenu() { document.getElementById('fmenu').classList.remove('
 function menuRename() { const t = folderMenuTarget; closeFolderMenu(); openFolderRename(t); }
 function menuDelete() { const t = folderMenuTarget; closeFolderMenu(); openFolderDelete(t); }
 
-/* ---------- pickers (looping wheel) ---------- */
-const COPIES = 11, MID = 5;
+/* ---------- pickers (looping wheel with custom inertia) ----------
+   We drive scrollTop ourselves (the column has touch-action:none) instead of
+   leaning on native scroll + scroll-snap. A single flick captures the pointer
+   velocity, then an exponential-decay loop coasts and gradually slows before
+   softly snapping to the nearest row — so one quick scroll glides naturally
+   instead of hard-snapping after a couple of items. */
+const COPIES = 11, MID = 5, ROW = 44;
+const FLING_TAU = 360;     // ms time-constant of the glide; larger = longer coast
+const MAX_VEL = 4.2;       // px/ms cap so even a hard flick can't overshoot wildly
+const STOP_VEL = 0.04;     // px/ms; below this the glide settles and snaps
+const SNAP_MS = 200;       // ease-to-nearest-row duration once the glide stops
+
 function fillCol(col, count) {
   col._n = count;
   const spacer = `<div class="it" style="height:88px"></div>`;
   let body = '';
   for (let c = 0; c < COPIES; c++) for (let v = 0; v < count; v++) body += `<div class="it">${pad(v)}</div>`;
   col.innerHTML = spacer + body + spacer;
-  col.addEventListener('scroll', () => {
-    markSel(col);
-    clearTimeout(col._t);
-    col._t = setTimeout(() => recenter(col), 90);
-  }, { passive: true });
+  col._items = [...col.querySelectorAll('.it')];   // [topSpacer, ...rows, bottomSpacer]
+  col._win = null;
+  col._pos = col.scrollTop;
+  col._last = realIdx(col);
+  attachWheel(col);
+  markSel(col);
 }
-function realIdx(col) { return Math.round(col.scrollTop / 44); }
+function realIdx(col) { return Math.round(col.scrollTop / ROW); }
+/* Continuous wheel look: rows fade and shrink with distance from the centre line
+   rather than flipping between plain/selected, so the value never looks like it's
+   stuck between two numbers. Only the ~9 rows around centre are touched per frame. */
+function resetIt(it) { if (it) { it.style.opacity = ''; it.style.transform = ''; it.classList.remove('sel'); } }
 function markSel(col) {
-  const idx = realIdx(col);
-  [...col.querySelectorAll('.it')].forEach((it, i) => it.classList.toggle('sel', it.textContent !== '' && (i - 1) === idx));
+  const items = col._items || (col._items = [...col.querySelectorAll('.it')]);
+  const center = col._pos / ROW;              // fractional row index at the centre line
+  const c0 = Math.round(center), total = col._n * COPIES;
+  const lo = Math.max(0, c0 - 4), hi = Math.min(total - 1, c0 + 4);
+  const prev = col._win;
+  if (prev) for (let r = prev.lo; r <= prev.hi; r++) if (r < lo || r > hi) resetIt(items[r + 1]);
+  for (let r = lo; r <= hi; r++) {
+    const it = items[r + 1];                  // +1: items[0] is the top spacer
+    if (!it) continue;
+    const d = Math.abs(r - center);
+    it.style.opacity = Math.max(0.16, 1 - d * 0.42).toFixed(3);
+    it.style.transform = 'scale(' + Math.max(0.72, 1 - d * 0.12).toFixed(3) + ')';
+    it.classList.toggle('sel', d < 0.5);
+  }
+  col._win = { lo: lo, hi: hi };
 }
+/* Keep the looping list near the middle. Shifts by whole value-periods, so the
+   centered number and any in-flight velocity are unchanged (a silent jump). */
 function recenter(col) {
   const n = col._n, r = realIdx(col);
   if (r < n * 2 || r >= n * (COPIES - 2)) {
     const v = ((r % n) + n) % n;
-    col.scrollTop = (MID * n + v) * 44;
+    col._pos = (MID * n + v) * ROW;
+    col.scrollTop = col._pos;
+    col._last = realIdx(col);   // silent jump — don't trigger a detent click
     markSel(col);
   }
 }
+/* Single place that moves a column: updates scrollTop, re-centers the loop, and
+   emits a (rate-limited) detent whenever the centered row changes. */
+function applyPos(col, p) {
+  col._pos = p;
+  col.scrollTop = p;
+  recenter(col);                // may silently rewrite col._pos when near an end
+  markSel(col);
+  const idx = realIdx(col);
+  if (idx !== col._last) { col._last = idx; wheelDetent(); }
+}
+function cancelAnim(col) { if (col._raf) { cancelAnimationFrame(col._raf); col._raf = 0; } col._settling = false; }
 function setColValue(col, value) {
+  cancelAnim(col);
   const n = col._n, v = ((value % n) + n) % n;
-  col.scrollTop = (MID * n + v) * 44;
+  col._pos = (MID * n + v) * ROW;
+  col.scrollTop = col._pos;
+  col._last = realIdx(col);     // silent set — don't trigger a detent click
   markSel(col);
 }
 function colVal(id) { const col = document.getElementById(id); return ((realIdx(col) % col._n) + col._n) % col._n; }
+
+/* Glide with exponential deceleration, then settle on the nearest row. */
+function startInertia(col, vel) {
+  cancelAnim(col);
+  vel = Math.max(-MAX_VEL, Math.min(MAX_VEL, vel));
+  if (Math.abs(vel) < STOP_VEL) { snapTo(col); return; }
+  let last = performance.now();
+  const step = now => {
+    const dt = Math.min(40, now - last); last = now;
+    applyPos(col, col._pos + vel * dt);
+    vel *= Math.exp(-dt / FLING_TAU);
+    if (Math.abs(vel) > STOP_VEL) col._raf = requestAnimationFrame(step);
+    else { col._raf = 0; snapTo(col); }
+  };
+  col._raf = requestAnimationFrame(step);
+}
+/* Soft ease to the exact nearest row so the wheel always rests centered. */
+function snapTo(col) {
+  cancelAnim(col);
+  const start = col._pos, target = Math.round(start / ROW) * ROW, dist = target - start;
+  if (Math.abs(dist) < 0.5) { applyPos(col, target); return; }
+  const t0 = performance.now();
+  col._settling = true;
+  const step = now => {
+    if (!col._settling) return;
+    const k = Math.min(1, (now - t0) / SNAP_MS);
+    const e = 1 - Math.pow(1 - k, 3);   // easeOutCubic
+    applyPos(col, start + dist * e);
+    if (k < 1) col._raf = requestAnimationFrame(step);
+    else { col._raf = 0; col._settling = false; applyPos(col, target); }
+  };
+  col._raf = requestAnimationFrame(step);
+}
+
+function attachWheel(col) {
+  let dragging = false, lastY = 0, lastT = 0, vel = 0, captured = false;
+
+  col.addEventListener('pointerdown', e => {
+    cancelAnim(col);
+    dragging = true; vel = 0;
+    lastY = e.clientY; lastT = e.timeStamp || performance.now();
+    try { col.setPointerCapture(e.pointerId); captured = true; } catch (_) {}
+    e.preventDefault();
+  });
+  col.addEventListener('pointermove', e => {
+    if (!dragging) return;
+    const t = e.timeStamp || performance.now();
+    const dPos = -(e.clientY - lastY);            // drag down -> earlier numbers
+    const dt = Math.max(1, t - lastT);
+    applyPos(col, col._pos + dPos);
+    const inst = dPos / dt;                        // px/ms, favouring the latest motion
+    vel = Math.abs(inst) > Math.abs(vel) ? inst : vel * 0.7 + inst * 0.3;
+    lastY = e.clientY; lastT = t;
+    e.preventDefault();
+  });
+  const end = e => {
+    if (!dragging) return;
+    dragging = false;
+    if (captured) { try { col.releasePointerCapture(e.pointerId); } catch (_) {} captured = false; }
+    if (performance.now() - lastT > 80) vel = 0;  // finger paused before lifting -> no fling
+    startInertia(col, vel);
+  };
+  col.addEventListener('pointerup', end);
+  col.addEventListener('pointercancel', end);
+
+  // desktop preview: wheel nudges one row and softly settles
+  col.addEventListener('wheel', e => {
+    cancelAnim(col);
+    applyPos(col, col._pos + Math.sign(e.deltaY) * ROW);
+    snapTo(col);
+    e.preventDefault();
+  }, { passive: false });
+}
 
 /* ---------- add / edit alarm ---------- */
 let draft = {};
@@ -461,27 +643,56 @@ function startRinging(a) {
   ringingAlarm = a;
   document.getElementById('ringing-time').textContent = `${pad(a.h)}:${pad(a.m)}`;
   document.getElementById('ringing-label').textContent = a.label || 'Alarm';
-  document.getElementById('ringing-snooze').style.display = 'block';
+  document.getElementById('ringing-date').textContent =
+    new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
+  resetSwipeKnob();
   document.getElementById('ringing').classList.add('show');
   Native.loopSound(a.sound ? a.sound.uri : '');
 }
 function dismissRinging() {
   document.getElementById('ringing').classList.remove('show');
   Native.stopSound();
+  if (ringingAlarm) Native.dismissAlarm(ringingAlarm.id);   // clear notification + keep-ringing repeats
   if (ringingAlarm && ringingAlarm.mode === 'once') { ringingAlarm.on = false; renderAlarms(); }
   ringingAlarm = null;
 }
-function snoozeRinging() {
-  const a = ringingAlarm;
-  document.getElementById('ringing').classList.remove('show');
-  Native.stopSound();
-  if (a) {
-    const t = new Date(Date.now() + 9 * 60000);
-    const snooze = { id: -Date.now(), h: t.getHours(), m: t.getMinutes(), label: (a.label || 'Alarm') + ' (snooze)', mode: 'once', days: [], folder: a.folder, rep: false, every: 10, times: 5, on: true, sound: a.sound, _snooze: true };
-    alarms.push(snooze);
-    renderAlarms();
+
+/* swipe-up-anywhere-to-stop gesture on the ringing screen */
+const SWIPE_TRIGGER = 130;
+let swipeStartY = null, swipeDelta = 0;
+function ringInner() { return document.getElementById('ring-inner'); }
+function ringSwipeStart(e) {
+  swipeStartY = e.clientY; swipeDelta = 0;
+  const el = ringInner();
+  if (el) el.style.transition = 'none';
+  try { e.currentTarget.setPointerCapture(e.pointerId); } catch (_) {}
+  window.addEventListener('pointermove', ringSwipeMove);
+  window.addEventListener('pointerup', ringSwipeEnd);
+  window.addEventListener('pointercancel', ringSwipeEnd);
+}
+function ringSwipeMove(e) {
+  if (swipeStartY === null) return;
+  swipeDelta = Math.max(0, swipeStartY - e.clientY);
+  const el = ringInner();
+  if (el) {
+    el.style.transform = `translateY(${-swipeDelta}px)`;
+    el.style.opacity = String(Math.max(0.1, 1 - swipeDelta / 320));
   }
-  ringingAlarm = null;
+}
+function ringSwipeEnd() {
+  window.removeEventListener('pointermove', ringSwipeMove);
+  window.removeEventListener('pointerup', ringSwipeEnd);
+  window.removeEventListener('pointercancel', ringSwipeEnd);
+  const fired = swipeDelta >= SWIPE_TRIGGER;
+  swipeStartY = null;
+  if (fired) dismissRinging(); else resetSwipeKnob();
+}
+function resetSwipeKnob() {
+  const el = ringInner();
+  if (!el) return;
+  el.style.transition = 'transform .25s ease, opacity .25s ease';
+  el.style.transform = 'translateY(0)';
+  el.style.opacity = '1';
 }
 // called by native.js when a scheduled notification fires / is tapped
 window.fireAlarmById = function (id) {
@@ -490,6 +701,10 @@ window.fireAlarmById = function (id) {
 };
 // called by native.js when the app returns to the foreground
 window.rescheduleAll = function () { Native.scheduleAlarms(alarms); };
+// called by MainActivity (and on boot) when a full-screen alarm launched the app
+window.__consumeNativeRing = async function () {
+  try { const id = await Native.consumePendingRing(); if (id != null && id >= 0) window.fireAlarmById(id); } catch (e) {}
+};
 
 /* ---------- timer ---------- */
 const DEFAULT_PRESETS = [60, 300, 600, 900];
@@ -520,7 +735,8 @@ function toggleTimer() {
 function timerDone() {
   document.getElementById('ringing-time').textContent = "0:00";
   document.getElementById('ringing-label').textContent = "Timer finished";
-  document.getElementById('ringing-snooze').style.display = 'none';
+  document.getElementById('ringing-date').textContent = '';
+  resetSwipeKnob();
   document.getElementById('ringing').classList.add('show');
   ringingAlarm = null;
   Native.loopSound('');
@@ -558,6 +774,7 @@ function renderLaps() {
 
 /* ---------- init ---------- */
 async function boot() {
+  loadClick();
   fillCol(document.getElementById('col-h'), 24);
   fillCol(document.getElementById('col-m'), 60);
   fillCol(document.getElementById('col-th'), 24);
@@ -570,5 +787,11 @@ async function boot() {
   drawTimer();
   renderAlarms();
   tick();
+  window.__consumeNativeRing();   // if a full-screen alarm cold-started the app, ring now
+  // Flush unsaved changes when the app is hidden/backgrounded so nothing is
+  // lost if the OS suspends or kills the WebView before the debounced save.
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSave(); });
+  window.addEventListener('pagehide', flushSave);
+  window.addEventListener('blur', flushSave);
 }
 boot();

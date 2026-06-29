@@ -1,8 +1,5 @@
 package com.clayclock.app;
 
-import android.content.Context;
-import android.media.AudioAttributes;
-import android.media.MediaPlayer;
 import android.media.RingtoneManager;
 import android.net.Uri;
 
@@ -30,8 +27,6 @@ import java.util.List;
  */
 @CapacitorPlugin(name = "Ringtone")
 public class RingtonePlugin extends Plugin {
-
-    private MediaPlayer player;
 
     @PluginMethod
     public void list(PluginCall call) {
@@ -75,51 +70,13 @@ public class RingtonePlugin extends Plugin {
     public void play(PluginCall call) {
         String uriStr = call.getString("uri", "");
         boolean loop = Boolean.TRUE.equals(call.getBoolean("loop", false));
-        stopPlayer();
-
-        Uri uri;
-        if (uriStr == null || uriStr.isEmpty() || "beep".equals(uriStr)) {
-            uri = RingtoneManager.getActualDefaultRingtoneUri(getContext(), RingtoneManager.TYPE_ALARM);
-            if (uri == null) uri = RingtoneManager.getActualDefaultRingtoneUri(getContext(), RingtoneManager.TYPE_RINGTONE);
-        } else {
-            uri = Uri.parse(uriStr);
-        }
-        if (uri == null) { call.resolve(); return; }
-
-        try {
-            Context ctx = getContext();
-            player = new MediaPlayer();
-            player.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build());
-            player.setDataSource(ctx, uri);
-            player.setLooping(loop);
-            player.setOnPreparedListener(MediaPlayer::start);
-            player.prepareAsync();
-        } catch (Exception e) {
-            stopPlayer();
-        }
+        AlarmAudio.play(getContext(), uriStr, loop);
         call.resolve();
     }
 
     @PluginMethod
     public void stop(PluginCall call) {
-        stopPlayer();
+        AlarmAudio.stop();
         call.resolve();
-    }
-
-    private void stopPlayer() {
-        if (player != null) {
-            try { if (player.isPlaying()) player.stop(); } catch (Exception ignored) {}
-            try { player.release(); } catch (Exception ignored) {}
-            player = null;
-        }
-    }
-
-    @Override
-    protected void handleOnDestroy() {
-        stopPlayer();
-        super.handleOnDestroy();
     }
 }

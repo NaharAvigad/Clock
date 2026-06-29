@@ -173,19 +173,23 @@
     </div>
 
     <!-- ALARM RINGING OVERLAY -->
-    <div class="ringing" id="ringing">
-      <div class="ring-anim"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M5 3 2 6m20 0-3-3"/></svg></div>
-      <div class="rtime" id="ringing-time">07:00</div>
-      <div class="rlabel" id="ringing-label">Alarm</div>
-      <div class="ractions">
-        <button class="snooze" id="ringing-snooze" onclick="snoozeRinging()">Snooze</button>
-        <button class="dismiss" onclick="dismissRinging()">Stop</button>
+    <div class="ringing" id="ringing" onpointerdown="ringSwipeStart(event)">
+      <div class="ring-inner" id="ring-inner">
+        <div class="rtop">
+          <div class="rtime" id="ringing-time">07:00</div>
+          <div class="rdate" id="ringing-date"></div>
+          <div class="rlabel" id="ringing-label">Alarm</div>
+        </div>
+        <div class="swipe-stop">
+          <div class="swipe-chevron"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg></div>
+          <div class="swipe-hint" id="swipe-hint">Swipe up to stop</div>
+        </div>
       </div>
     </div>
   </div>
 </div>
 
-<script src="app.js"></script>
 <script src="native.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
