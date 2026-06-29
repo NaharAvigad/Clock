@@ -1,6 +1,6 @@
 {
   "appId": "com.clayclock.app",
-  "appName": "Clay Clock",
+  "appName": "Clock",
   "webDir": "www",
   "backgroundColor": "#F3F0E9",
   "plugins": {

@@ -1,8 +1,8 @@
-# 🕰️ Clay Clock
+# 🕰️ Clock
 
 A warm, minimal **clock app for Android** — alarms with folders, a world clock, a timer, and a stopwatch. Built from a single hand-crafted HTML/CSS/JS design and wrapped into a real installable Android app with [Capacitor](https://capacitorjs.com/), with **audio, notifications, and access to your phone's built-in ringtones**.
 
-<p align="center"><em>“Clay” palette — soft paper background, terracotta accents, rounded cards.</em></p>
+<p align="center"><em>"Clay" palette — soft paper background, terracotta accents, rounded cards.</em></p>
 
 ---
 
@@ -14,7 +14,7 @@ A warm, minimal **clock app for Android** — alarms with folders, a world clock
 - Schedules: **Once**, **Every day**, or **Custom** weekdays.
 - **Keep ringing** — auto-repeat an alarm a few more times, X times every N minutes.
 - **Choose any sound built into your phone** — alarm tones, ringtones and notification sounds, with in-app preview. 🔊
-- Live **“next alarm in …”** countdown bar.
+- Live **"next alarm in …"** countdown bar.
 - Full-screen **ringing screen** you silence by **swiping up** (no snooze).
 - Alarms fire via **exact AlarmManager alarms** that show a **full-screen ringing screen over the lock screen, even when the app is closed**.
 
@@ -40,7 +40,7 @@ A warm, minimal **clock app for Android** — alarms with folders, a world clock
 ## 📁 Project structure
 
 ```
-clay-clock/
+Clock/
 ├─ www/                      # the app itself (web layer)
 │  ├─ index.html             # markup / screens
 │  ├─ styles.css             # the full "clay" design system
@@ -68,8 +68,8 @@ You'll do the build once on your PC, then install the app on your phone. You do 
 
 ### 2. Get the code & dependencies
 ```bash
-git clone <your-repo-url>
-cd clay-clock
+git clone https://github.com/NaharAvigad/Clock.git
+cd Clock
 npm install
 npx cap sync android        # copies the web app + plugins into the Android project
 ```
@@ -83,7 +83,7 @@ Android Studio opens the `android/` project. Wait for **Gradle sync** to finish 
 ### 4. Run on your phone (recommended for testing)
 1. On the phone: **Settings → About phone →** tap **Build number** 7× to unlock **Developer options**.
 2. **Settings → Developer options →** enable **USB debugging**.
-3. Plug the phone into the PC with a USB cable, accept the “Allow USB debugging?” prompt.
+3. Plug the phone into the PC with a USB cable, accept the "Allow USB debugging?" prompt.
 4. In Android Studio, pick your phone in the device dropdown (top toolbar) and press **▶ Run**.
 
 The app installs and launches on your phone.
@@ -94,7 +94,7 @@ When it finishes, click **locate** to find:
 ```
 android/app/build/outputs/apk/debug/app-debug.apk
 ```
-Copy that `app-debug.apk` to your phone (USB, Google Drive, email…), open it on the phone, and allow **“Install unknown apps”** when prompted. Done — Clay Clock is now an app on your home screen. 🎉
+Copy that `app-debug.apk` to your phone (USB, Google Drive, email…), open it on the phone, and allow **"Install unknown apps"** when prompted. Done — the app is now on your home screen. 🎉
 
 > Command-line alternative (PowerShell, from the project root):
 > ```powershell
@@ -104,7 +104,7 @@ Copy that `app-debug.apk` to your phone (USB, Google Drive, email…), open it o
 ### 6. Permissions to allow on first launch
 - **Notifications** — so alarms can ring when the app is closed.
 - **Alarms & reminders / exact alarms** — Android 12+ may ask; allow it for on-time alarms.
-- (Battery) For maximum reliability, exclude Clay Clock from **battery optimization** so the system doesn't delay alarms.
+- (Battery) For maximum reliability, exclude the app from **battery optimization** so the system doesn't delay alarms.
 
 ---
 
@@ -115,10 +115,10 @@ Copy that `app-debug.apk` to your phone (USB, Google Drive, email…), open it o
 - **Ringtones** come straight from `RingtoneManager` — the same alarm/ringtone/notification sounds your phone already has, via the custom `RingtonePlugin` (shared audio engine with the receiver).
 
 **For the ringing screen to take over reliably, grant these (the app asks on first launch):**
-- **Display over other apps** (`SYSTEM_ALERT_WINDOW`) — lets the ringing screen appear over other apps. Settings → Apps → Clay Clock → *Display over other apps* → allow.
+- **Display over other apps** (`SYSTEM_ALERT_WINDOW`) — lets the ringing screen appear over other apps. Settings → Apps → Clock → *Display over other apps* → allow.
 - **Alarms & reminders / exact alarms** — Settings prompt on Android 12+.
 - **Notifications** — required for the full-screen alarm.
-- On **Xiaomi/MIUI and similar** phones, also enable **Autostart** and **“Show on lock screen / display pop-up windows while running in background”** for Clay Clock, and set its battery saver to **No restrictions** — otherwise the system blocks background alarms.
+- On **Xiaomi/MIUI and similar** phones, also enable **Autostart** and **"Show on lock screen / display pop-up windows while running in background"** for Clock, and set its battery saver to **No restrictions** — otherwise the system blocks background alarms.
 - **After a reboot**, open the app once so alarms re-arm.
 
 ---

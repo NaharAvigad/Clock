@@ -1,5 +1,5 @@
 {
-  "name": "clay-clock",
+  "name": "clock",
   "version": "1.0.0",
   "private": true,
   "description": "A warm, minimal clock app — alarms, world clock, timer and stopwatch — packaged for Android with Capacitor.",
