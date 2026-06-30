@@ -26,6 +26,17 @@
 
         </activity>
 
+        <!-- Full-screen ring shown when the app isn't in the foreground -->
+        <activity
+            android:name=".AlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/AlarmTheme" />
+
         <!-- Fires alarms even when the app is closed -->
         <receiver
             android:name=".AlarmReceiver"

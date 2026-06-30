@@ -174,6 +174,23 @@
     return -1;
   }
 
+  /* ---------- one-time skip (skip just the next run of a recurring alarm) ---------- */
+  async function skipNext(id, at) {        // returns the skipped fire-time (ms) or 0
+    if (Alarm && Alarm.skipNext) { try { const r = await Alarm.skipNext({ id, at: at || 0 }); return (r && r.at) ? r.at : 0; } catch (e) {} }
+    return 0;
+  }
+  async function clearSkip(id) {
+    if (Alarm && Alarm.clearSkip) { try { await Alarm.clearSkip({ id }); } catch (e) {} }
+  }
+  async function getSkips() {               // [{ id, at }]
+    if (Alarm && Alarm.getSkips) { try { const r = await Alarm.getSkips(); return (r && r.skips) || []; } catch (e) {} }
+    return [];
+  }
+  async function consumeFiredOnce() {       // ids of "once" alarms that rang while closed
+    if (Alarm && Alarm.consumeFiredOnce) { try { const r = await Alarm.consumeFiredOnce(); return (r && r.ids) || []; } catch (e) {} }
+    return [];
+  }
+
   /* ---------- haptic detent for the wheel pickers ---------- */
   function tick() {
     if (!Haptics) return;
@@ -188,7 +205,8 @@
     load, save,
     listRingtones, playSound, loopSound, stopSound,
     scheduleAlarms, requestPermissions, tick,
-    dismissAlarm, consumePendingRing
+    dismissAlarm, consumePendingRing,
+    skipNext, clearSkip, getSkips, consumeFiredOnce
   };
 
   // status bar styling for the light theme

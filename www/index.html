@@ -70,6 +70,20 @@
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 13 9.5 10.5M10 2h4M19 5l-1.5 1.5"/></svg>Stopwatch</button>
     </div>
 
+    <!-- MULTI-SELECT ACTION BAR -->
+    <div class="selbar" id="selbar">
+      <button class="selx" onclick="exitSelect()" aria-label="Done">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+      <div class="selcount" id="sel-count">0 selected</div>
+      <button class="selact" onclick="bulkMove()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Move
+      </button>
+      <button class="selact danger" onclick="bulkDelete()">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5"/></svg>Delete
+      </button>
+    </div>
+
     <div class="scrim" id="scrim" onclick="closeAll()"></div>
 
     <!-- ADD / EDIT ALARM -->
@@ -162,6 +176,24 @@
           <div class="col" id="col-ts"></div>
         </div>
       </div>
+    </div>
+
+    <!-- TURN-OFF CHOOSER (recurring alarm) — floating card -->
+    <div class="choosewrap" id="choose">
+      <div class="choose-card">
+        <div class="choose-ttl">Choose</div>
+        <button class="choose-row skip" id="choose-skip" onclick="chooseSkip()">Skip next run</button>
+        <button class="choose-row" onclick="chooseTurnOff()">Turn off this recurring alarm</button>
+        <button class="choose-row cancel" onclick="closeAll()">Cancel</button>
+      </div>
+    </div>
+
+    <!-- MOVE SELECTED ALARMS TO FOLDER -->
+    <div class="mini" id="move">
+      <h3>Move to folder</h3>
+      <p>Choose a folder for the selected alarms.</p>
+      <div class="movelist fchips" id="move-list"></div>
+      <div class="row"><button class="no" onclick="closeAll()">Cancel</button></div>
     </div>
 
     <!-- FOLDER CREATE / EDIT -->

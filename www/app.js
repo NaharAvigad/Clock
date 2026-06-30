@@ -22,7 +22,11 @@ window.Native = window.Native || {
   requestPermissions: async () => {},
   tick: () => {},                 // haptic detent (native only)
   dismissAlarm: async () => {},   // stop a native alarm (native only)
-  consumePendingRing: async () => -1
+  consumePendingRing: async () => -1,
+  skipNext: async () => 0,        // skip just the next run (native only)
+  clearSkip: async () => {},
+  getSkips: async () => [],
+  consumeFiredOnce: async () => []
 };
 
 /* ---------- wheel "click" feedback ----------
@@ -90,6 +94,10 @@ let alarms = [
 let activeFolder = "all", editId = null, collapsed = {};
 let ringtones = [{ title: 'Default alarm', uri: '' }];
 
+/* multi-select + one-time skip state (not persisted; native owns the skip store) */
+let selecting = false, selected = new Set(), skips = {};
+let lpTimer = null, lpFired = false, lpX = 0, lpY = 0;
+
 /* ---------- persistence ---------- */
 function snapshot() { return { chipOrder, alarms, collapsed, presets, activeFolder }; }
 // Saves happen on discrete user actions, so write through immediately rather
@@ -145,17 +153,83 @@ function alarmRow(a) {
   let tags = `<span class="tag">${repText(a)}</span>`;
   if (a.rep) tags += `<span class="tag rep"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M17 2l4 4-4 4M3 11V10a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3"/></svg>×${a.times} · ${a.every}m</span>`;
   if (a.sound && a.sound.title) tags += `<span class="tag">${esc(a.sound.title)}</span>`;
-  return `<div class="alarm ${a.on ? '' : 'off'}">
-    <div class="meta" onclick="openEdit(${a.id})">
+  const skipped = isSkipped(a);
+  if (skipped) tags += `<span class="tag skip">Skips next</span>`;
+  const sel = selected.has(a.id);
+  const box = selecting
+    ? `<div class="selbox ${sel ? 'on' : ''}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 13l4 4L19 7"/></svg></div>`
+    : '';
+  // a skipping alarm reads as "off" on the switch even though it stays armed for later runs
+  const swOn = a.on && !skipped;
+  const sw = selecting ? '' : `<div class="sw ${swOn ? 'on' : ''}" onclick="event.stopPropagation();toggle(${a.id})"></div>`;
+  return `<div class="alarm ${swOn ? '' : 'off'} ${sel ? 'sel' : ''}"
+    onpointerdown="rowDown(event,${a.id})" onpointermove="rowMove(event)" onpointerup="rowEnd()" onpointercancel="rowEnd()" onclick="rowClick(event,${a.id})">
+    ${box}
+    <div class="meta">
       <div class="time">${pad(a.h)}:${pad(a.m)}</div>
       <div class="label">${esc(a.label) || 'Alarm'}</div>
       <div class="tags">${tags}</div>
     </div>
-    <div class="sw ${a.on ? 'on' : ''}" onclick="toggle(${a.id})"></div>
+    ${sw}
   </div>`;
 }
+
+/* ---------- multi-select: long-press to enter, tap to (de)select ---------- */
+function rowDown(e, id) {
+  if (e.target.closest('.sw')) return;        // the switch handles its own taps
+  lpFired = false; lpX = e.clientX; lpY = e.clientY;
+  clearTimeout(lpTimer);
+  lpTimer = setTimeout(() => {
+    lpTimer = null; lpFired = true;
+    enterSelect(id);
+    try { Native.tick(); } catch (_) {}
+  }, 450);
+}
+function rowMove(e) {
+  if (lpTimer && (Math.abs(e.clientX - lpX) > 10 || Math.abs(e.clientY - lpY) > 10)) { clearTimeout(lpTimer); lpTimer = null; }
+}
+function rowEnd() { clearTimeout(lpTimer); lpTimer = null; }
+function rowClick(e, id) {
+  if (lpFired) { lpFired = false; return; }   // swallow the click after a long-press
+  if (e.target.closest('.sw')) return;
+  if (selecting) toggleSelect(id); else openEdit(id);
+}
+function enterSelect(id) { selecting = true; selected = new Set([id]); renderAlarms(); }
+function toggleSelect(id) {
+  if (selected.has(id)) selected.delete(id); else selected.add(id);
+  if (selected.size === 0) exitSelect(); else renderAlarms();
+}
+function exitSelect() { selecting = false; selected.clear(); renderAlarms(); }
+
+function bulkDelete() {
+  const n = selected.size;
+  document.getElementById('mini-ttl').textContent = `Delete ${n} alarm${n > 1 ? 's' : ''}?`;
+  document.getElementById('mini-desc').textContent = "This permanently removes the selected alarms.";
+  setMiniInput(false);
+  document.getElementById('mini-row').innerHTML = `<button class="no" onclick="closeAll()">Cancel</button><button class="danger" onclick="bulkDeleteConfirm()">Delete</button>`;
+  show('mini');
+}
+function bulkDeleteConfirm() {
+  selected.forEach(id => { Native.clearSkip(id); delete skips[id]; });
+  alarms = alarms.filter(a => !selected.has(a.id));
+  closeAll();
+  exitSelect();
+}
+function bulkMove() {
+  document.getElementById('move-list').innerHTML =
+    `<div class="fchip" onclick="applyMove(null)">None</div>` +
+    folderList().map(f => `<div class="fchip" onclick="applyMove('${esc(f)}')">${esc(f)}</div>`).join('');
+  show('move');
+}
+function applyMove(f) {
+  alarms.forEach(a => { if (selected.has(a.id)) a.folder = f; });
+  closeAll();
+  exitSelect();
+}
 function esc(s) { return (s || '').replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' }[c])); }
-function renderAlarms() {
+// `noArm` re-renders the UI without re-scheduling native alarms — used by the
+// background poll so a pure display refresh can't disturb an applied skip.
+function renderAlarms(noArm) {
   document.getElementById('chips').innerHTML = chipsHTML();
   if (!folderList().includes(activeFolder)) closeFolderMenu();
 
@@ -184,13 +258,77 @@ function renderAlarms() {
   sc.innerHTML = html || `<div class="empty">No alarms yet. Tap + to create one.</div>`;
   const on = alarms.filter(a => a.on).length;
   document.getElementById('alarm-sub').textContent = on ? `${on} alarm${on > 1 ? 's' : ''} on` : "All alarms off";
+  const selbar = document.getElementById('selbar');
+  if (selecting) { selbar.classList.add('show'); document.getElementById('sel-count').textContent = `${selected.size} selected`; }
+  else selbar.classList.remove('show');
   renderNextBar();
   persist();
-  Native.scheduleAlarms(alarms);
+  if (!noArm) Native.scheduleAlarms(alarms);
 }
 function toggleGroup(n) { collapsed[n] = !collapsed[n]; renderAlarms(); }
 function pickFolder(f) { activeFolder = f; closeFolderMenu(); renderAlarms(); }
-function toggle(id) { const a = alarms.find(x => x.id === id); a.on = !a.on; renderAlarms(); }
+
+/* Turning OFF a recurring alarm offers "skip just the next run" vs "turn off". */
+function toggle(id) {
+  const a = alarms.find(x => x.id === id);
+  if (!a) return;
+  if (isSkipped(a)) {                 // tapping a skipping alarm un-skips it (back on)
+    delete skips[id]; Native.clearSkip(id);
+    renderAlarms(); return;
+  }
+  if (a.on && (a.mode === 'daily' || a.mode === 'custom')) { openToggleChooser(a); return; }
+  a.on = !a.on;
+  if (!a.on) { Native.clearSkip(id); delete skips[id]; }
+  renderAlarms();
+}
+
+/* ---------- one-time skip ---------- */
+function isSkipped(a) { return !!(a.on && skips[a.id] && skips[a.id] > Date.now()); }
+async function refreshSkips() {
+  let list;
+  try { list = await Native.getSkips(); } catch (e) { return; }   // keep current skips on failure
+  const m = {};
+  list.forEach(s => { if (s && s.id != null) m[Number(s.id)] = s.at; });
+  skips = m;
+}
+// Turn off any "once" alarm that rang natively while the app was closed.
+async function applyFiredOnce() {
+  try {
+    (await Native.consumeFiredOnce()).forEach(id => {
+      const a = alarms.find(x => x.id === Number(id));
+      if (a) a.on = false;
+    });
+  } catch (e) {}
+}
+function nextRunWhen(a) {
+  const ms = msUntil(a, new Date());
+  if (!isFinite(ms)) return '';
+  const d = new Date(Date.now() + ms);
+  return new Intl.DateTimeFormat('en-US', { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false }).format(d);
+}
+let toggleChooserId = null;
+function openToggleChooser(a) {
+  toggleChooserId = a.id;
+  const when = nextRunWhen(a);
+  document.getElementById('choose-skip').textContent = when ? `Skip next run · ${when}` : 'Skip next run';
+  show('choose');
+}
+async function chooseSkip() {
+  const id = toggleChooserId, a = alarms.find(x => x.id === id);
+  const ms = a ? msUntil(a, new Date()) : Infinity;
+  const at = isFinite(ms) ? Date.now() + ms : 0;   // exact next-run time, passed to native
+  closeAll();
+  const got = await Native.skipNext(id, at);   // alarm stays on; just skips one run
+  skips[id] = got || at;
+  renderAlarms();
+}
+function chooseTurnOff() {
+  const id = toggleChooserId, a = alarms.find(x => x.id === id);
+  if (a) a.on = false;
+  delete skips[id]; Native.clearSkip(id);
+  closeAll();
+  renderAlarms();
+}
 
 /* ---------- next alarm countdown ---------- */
 function msUntil(a, now) {
@@ -205,9 +343,20 @@ function msUntil(a, now) {
   }
   return Infinity;
 }
+// Time to the next run that will actually ring — skips a skipped occurrence.
+function effMsUntil(a, now) {
+  const ms = msUntil(a, now);
+  if (!isFinite(ms)) return ms;
+  const at = now.getTime() + ms;
+  if (skips[a.id] && Math.abs(skips[a.id] - at) < 60000) {
+    const after = new Date(at + 60000), ms2 = msUntil(a, after);
+    return isFinite(ms2) ? (after.getTime() + ms2 - now.getTime()) : Infinity;
+  }
+  return ms;
+}
 function nextAlarmLabel() {
   const now = new Date(); let best = Infinity;
-  alarms.forEach(a => { if (a.on) { const d = msUntil(a, now); if (d < best) best = d; } });
+  alarms.forEach(a => { if (a.on) { const d = effMsUntil(a, now); if (d < best) best = d; } });
   if (!isFinite(best)) return null;
   const total = Math.floor(best / 60000), h = Math.floor(total / 60), m = total % 60;
   const hp = h === 1 ? 'hour' : 'hours', mp = m === 1 ? 'minute' : 'minutes';
@@ -483,8 +632,11 @@ function saveAlarm() {
   let mode = draft.mode, days = mode === 'custom' ? [...draft.days].sort() : [], on = baseOn;
   if (mode === 'custom' && days.length === 0) { mode = 'once'; days = []; on = false; }
   const obj = { h, m, label: document.getElementById('f-label').value.trim(), mode, days, folder: draft.folder, rep: draft.rep, every: draft.every, times: draft.times, on, sound: draft.sound };
-  if (editId) Object.assign(alarms.find(a => a.id === editId), obj);
-  else { obj.id = Date.now(); alarms.push(obj); }
+  if (editId) {
+    Object.assign(alarms.find(a => a.id === editId), obj);
+    // the schedule may have changed — drop any pending one-time skip
+    Native.clearSkip(editId); delete skips[editId];
+  } else { obj.id = Date.now(); alarms.push(obj); }
   Native.stopSound();
   closeAll(); renderAlarms();
 }
@@ -493,6 +645,7 @@ let delAlarmConfirm = false;
 function deleteAlarm() {
   const b = document.getElementById('del-alarm-btn');
   if (!delAlarmConfirm) { delAlarmConfirm = true; b.textContent = 'Tap again to delete'; return; }
+  Native.clearSkip(editId); delete skips[editId];
   alarms = alarms.filter(a => a.id !== editId);
   closeAll(); renderAlarms();
 }
@@ -587,11 +740,12 @@ function closeAll() {
   closeFolderMenu();
   Native.stopSound();
   document.getElementById('scrim').classList.remove('show');
-  ['sheet', 'timer-sheet', 'mini', 'ring-sheet'].forEach(i => document.getElementById(i).classList.remove('show'));
+  ['sheet', 'timer-sheet', 'mini', 'ring-sheet', 'choose', 'move'].forEach(i => document.getElementById(i).classList.remove('show'));
 }
 
 /* ---------- tabs ---------- */
 function go(p) {
+  if (selecting) exitSelect();
   document.querySelectorAll('.page').forEach(x => x.classList.remove('active'));
   document.getElementById('page-' + p).classList.add('active');
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.page === p));
@@ -611,31 +765,28 @@ function tick() {
     const off = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short', timeZone: tz }).format(now).split(' ').pop();
     return `<div class="wrow"><div class="c"><b>${c}</b><span>${off}</span></div><div class="wt">${time}</div></div>`;
   }).join('');
-  checkAlarmsForeground(now);
+  // Pick up skips / one-time cancels made from the advance notification while the
+  // app is open in the foreground (no lifecycle event fires for that). Skip while
+  // a sheet/dialog is open so it can't race with an in-progress user action.
+  if (Date.now() - lastSkipPoll > 4000 && !document.getElementById('scrim').classList.contains('show')) {
+    lastSkipPoll = Date.now(); syncFromNative();
+  }
 }
 setInterval(tick, 1000);
 
-/* ---------- foreground alarm firing ---------- */
-/* Fires the in-app ringing screen when the app is open at the alarm minute.
-   Background firing is handled by scheduled notifications in native.js. */
-let lastFiredKey = null;
-function checkAlarmsForeground(now) {
-  if (document.getElementById('ringing').classList.contains('show')) return;
-  const key = `${now.getHours()}:${now.getMinutes()}`;
-  if (now.getSeconds() !== 0 && lastFiredKey !== key) { /* allow late open within the minute */ }
-  for (const a of alarms) {
-    if (!a.on) continue;
-    if (a.h !== now.getHours() || a.m !== now.getMinutes()) continue;
-    const day = now.getDay();
-    const due = a.mode === 'once' || a.mode === 'daily' || (a.mode === 'custom' && a.days.includes(day));
-    if (!due) continue;
-    const fireKey = `${a.id}@${now.toDateString()}@${key}`;
-    if (lastFiredKey === fireKey) continue;
-    lastFiredKey = fireKey;
-    startRinging(a);
-    return;
-  }
+let lastSkipPoll = 0;
+async function syncFromNative() {
+  const beforeSkips = JSON.stringify(skips), beforeOn = alarms.map(a => a.on ? 1 : 0).join('');
+  await refreshSkips();
+  await applyFiredOnce();
+  const afterOn = alarms.map(a => a.on ? 1 : 0).join('');
+  if (afterOn !== beforeOn) renderAlarms();              // an alarm was turned off → re-arm to sync
+  else if (JSON.stringify(skips) !== beforeSkips) renderAlarms(true);  // skip display only — don't re-arm
 }
+
+/* Alarms always ring through the native full-screen AlarmActivity (even when the
+   app is open), so there's no in-app foreground ring check anymore. The ringing
+   overlay below is still used by the timer. */
 
 /* ---------- alarm ringing overlay ---------- */
 let ringingAlarm = null;
@@ -644,7 +795,7 @@ function startRinging(a) {
   document.getElementById('ringing-time').textContent = `${pad(a.h)}:${pad(a.m)}`;
   document.getElementById('ringing-label').textContent = a.label || 'Alarm';
   document.getElementById('ringing-date').textContent =
-    new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
+    new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date());
   resetSwipeKnob();
   document.getElementById('ringing').classList.add('show');
   Native.loopSound(a.sound ? a.sound.uri : '');
@@ -700,7 +851,7 @@ window.fireAlarmById = function (id) {
   if (a) startRinging(a);
 };
 // called by native.js when the app returns to the foreground
-window.rescheduleAll = function () { Native.scheduleAlarms(alarms); };
+window.rescheduleAll = async function () { await refreshSkips(); await applyFiredOnce(); renderAlarms(); };
 // called by MainActivity (and on boot) when a full-screen alarm launched the app
 window.__consumeNativeRing = async function () {
   try { const id = await Native.consumePendingRing(); if (id != null && id >= 0) window.fireAlarmById(id); } catch (e) {}
@@ -783,6 +934,8 @@ async function boot() {
   await Native.ready;
   await loadState();
   await Native.requestPermissions();
+  await refreshSkips();
+  await applyFiredOnce();
   renderPresets();
   drawTimer();
   renderAlarms();

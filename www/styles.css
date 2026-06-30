@@ -212,22 +212,64 @@ body{background:radial-gradient(120% 80% at 50% -10%, #ECE6DA 0%, var(--bg) 55%)
 .mini .row .no{background:var(--surface);color:var(--ink-2);border:1px solid var(--line)}
 .mini .row .danger{background:var(--clay-tint);color:var(--clay-deep)}
 
+/* turn-off chooser — floating card (not edge-to-edge) */
+.choosewrap{position:absolute;left:14px;right:14px;bottom:calc(14px + var(--safe-bottom));z-index:31;
+  transform:translateY(24px);opacity:0;pointer-events:none;transition:transform .25s cubic-bezier(.4,0,.2,1),opacity .25s}
+.choosewrap.show{transform:translateY(0);opacity:1;pointer-events:auto}
+.choose-card{background:var(--bg);border-radius:22px;overflow:hidden;box-shadow:0 16px 40px -10px rgba(40,33,24,.35)}
+.choose-ttl{text-align:center;font-size:13px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--ink-3);padding:18px 22px 12px}
+.choose-row{display:block;width:100%;text-align:center;padding:17px 22px;border:none;border-top:1px solid var(--line-soft);
+  background:none;font-size:16px;font-weight:600;color:var(--ink);cursor:pointer}
+.choose-row:active{background:var(--line-soft)}
+.choose-row.skip{color:var(--clay-tint);background:var(--clay-deep);font-weight:700}
+.choose-row.skip:active{background:var(--clay)}
+.choose-row.cancel{color:var(--ink-2)}
+.movelist{margin-top:4px}
+.movelist .fchip{cursor:pointer}
+
+/* one-time skip badge on an alarm row */
+.tag.skip{background:var(--clay);color:#fff}
+
+/* multi-select */
+.alarm.sel{border-color:var(--clay);box-shadow:0 0 0 2px var(--clay) inset}
+.selbox{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--line);
+  display:flex;align-items:center;justify-content:center;color:transparent;transition:.15s}
+.selbox.on{background:var(--clay);border-color:var(--clay);color:#fff}
+.selbox svg{width:15px;height:15px}
+.selbar{position:absolute;left:0;right:0;top:0;z-index:28;display:none;align-items:center;gap:10px;
+  padding:calc(12px + var(--safe-top)) 16px 12px;background:rgba(251,250,246,.96);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.selbar.show{display:flex}
+.selbar .selx{flex:none;width:38px;height:38px;border-radius:12px;border:none;background:var(--surface);
+  color:var(--ink);display:flex;align-items:center;justify-content:center;cursor:pointer}
+.selbar .selx svg{width:20px;height:20px}
+.selbar .selcount{flex:1;font-size:16px;font-weight:700;color:var(--ink)}
+.selbar .selact{display:flex;align-items:center;gap:6px;padding:9px 14px;border-radius:12px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink-2);font-size:14px;font-weight:600;cursor:pointer}
+.selbar .selact svg{width:17px;height:17px}
+.selbar .selact.danger{background:var(--clay-tint);border-color:var(--clay-soft);color:var(--clay-deep)}
+
 /* full-screen alarm ringing overlay — dark lock-screen style, swipe up anywhere */
-.ringing{position:absolute;inset:0;z-index:40;background:linear-gradient(180deg, #2E3742 0%, #2A323C 55%, #252D36 100%);
+.ringing{position:absolute;inset:0;z-index:40;background:linear-gradient(180deg, #3E4C5E 0%, #38444F 55%, #323C48 100%);
   color:#fff;display:none;touch-action:none;overscroll-behavior:contain;user-select:none}
 .ringing.show{display:block}
 .ring-inner{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:space-between;
   padding:calc(90px + var(--safe-top)) 30px calc(40px + var(--safe-bottom));will-change:transform}
 .rtop{display:flex;flex-direction:column;align-items:center;gap:8px}
-.rtime{font-size:88px;font-weight:200;letter-spacing:-2px;font-variant-numeric:tabular-nums;line-height:1}
-.rdate{font-size:16px;font-weight:400;opacity:.6;letter-spacing:.2px}
-.rlabel{font-size:15px;font-weight:500;opacity:.45;margin-top:6px}
+.rtime{font-size:88px;font-weight:100;letter-spacing:-2px;font-variant-numeric:tabular-nums;line-height:1;color:rgba(255,255,255,.96)}
+.rdate{font-size:17px;font-weight:400;color:#AEB6C0;letter-spacing:.2px}
+.rlabel{font-size:15px;font-weight:500;color:#9AA3AE;margin-top:6px}
 
-/* swipe-up-to-stop hint */
+/* swipe-up-to-stop hint — arrow rises and fades, then resets (like the system alarm) */
 .swipe-stop{display:flex;flex-direction:column;align-items:center;gap:10px}
-.swipe-chevron{color:#fff;opacity:.85;animation:chevup 1.7s ease-in-out infinite}
-.swipe-chevron svg{width:30px;height:30px}
-@keyframes chevup{0%,100%{transform:translateY(4px);opacity:.5}50%{transform:translateY(-4px);opacity:.95}}
+.swipe-chevron{color:#fff;animation:chevup 1.6s ease-out infinite}
+.swipe-chevron svg{width:32px;height:32px}
+@keyframes chevup{
+  0%{transform:translateY(12px);opacity:0}
+  25%{opacity:1}
+  75%{transform:translateY(-14px);opacity:1}
+  100%{transform:translateY(-24px);opacity:0}
+}
 .swipe-hint{font-size:15px;font-weight:500;letter-spacing:.3px;opacity:.7}
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important}.swipe-chevron{animation:none}}

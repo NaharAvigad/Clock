@@ -30,7 +30,8 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (AlarmScheduler.REMINDER_ACTION.equals(action)) {
             long at = intent.getLongExtra("at", 0L);
             AlarmScheduler.postReminder(ctx, at, intent.getIntExtra("hour", 0),
-                    intent.getIntExtra("minute", 0), intent.getStringExtra("label"));
+                    intent.getIntExtra("minute", 0), intent.getStringExtra("label"),
+                    intent.getLongExtra("id", 0L));
             return;
         }
         // User swiped the reminder away -> remember it so re-arming the alarms
@@ -39,6 +40,15 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (AlarmScheduler.REMINDER_DISMISS_ACTION.equals(action)) {
             AlarmScheduler.markReminderDismissed(ctx, intent.getLongExtra("at", 0L));
             AlarmScheduler.scheduleReminder(ctx, 0L);
+            return;
+        }
+        // User tapped "Skip next" on the reminder -> skip just this run, keep the
+        // alarm on. applySkip re-arms to the following occurrence and clears the
+        // reminder; the next alarm's reminder is lined up from skipUntil = at.
+        if (AlarmScheduler.REMINDER_SKIP_ACTION.equals(action)) {
+            long at = intent.getLongExtra("at", 0L);
+            AlarmScheduler.applySkip(ctx, intent.getLongExtra("id", -1L), at);
+            AlarmScheduler.scheduleReminder(ctx, at);
             return;
         }
 
@@ -61,13 +71,15 @@ public class AlarmReceiver extends BroadcastReceiver {
         int times = intent.getIntExtra("times", 1);
         boolean isExtra = intent.getBooleanExtra("isExtra", false);
 
-        // Foreground => the in-app screen + JS audio handle it (avoid double ring).
-        if (!AppState.isForeground) {
-            ringNow(ctx, id, label, soundUri);
-        }
+        // Always ring through the dedicated full-screen AlarmActivity — whether the
+        // app is open or not — so the ring is one consistent "separate screen".
+        ringNow(ctx, id, label, soundUri, hour, minute);
 
         if (!isExtra) {
             long now = System.currentTimeMillis();
+            // A "once" alarm has now rung — record it so it isn't re-armed for the
+            // next day, and the web layer flips it off when next in the foreground.
+            if ("once".equals(mode)) AlarmScheduler.markOnceFired(ctx, id);
             // this alarm's pre-alarm reminder has done its job: clear it and line
             // up the reminder for whatever alarm is next.
             AlarmScheduler.cancelNotif(ctx, AlarmScheduler.REMINDER_NOTIF);
@@ -92,13 +104,19 @@ public class AlarmReceiver extends BroadcastReceiver {
         }
     }
 
-    private void ringNow(Context ctx, long id, String label, String soundUri) {
+    private void ringNow(Context ctx, long id, String label, String soundUri, int hour, int minute) {
         createChannel(ctx);
 
-        Intent open = new Intent(ctx, MainActivity.class);
-        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-        open.putExtra("ring", true);
+        // The full-screen ring is a dedicated native Activity so it takes over the
+        // screen reliably — even unlocked and over another app — instead of being
+        // demoted to a heads-up notification like a WebView launch can be.
+        Intent open = new Intent(ctx, AlarmActivity.class);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP
+                | Intent.FLAG_ACTIVITY_NO_USER_ACTION);
         open.putExtra("alarmId", id);
+        open.putExtra("label", label);
+        open.putExtra("hour", hour);
+        open.putExtra("minute", minute);
         PendingIntent pi = PendingIntent.getActivity(ctx, AlarmScheduler.reqBase(id), open, AlarmScheduler.piFlags());
 
         // "Dismiss" action: stop the sound straight from the notification.

@@ -1,6 +1,6 @@
 {
   "name": "clock",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "A warm, minimal clock app — alarms, world clock, timer and stopwatch — packaged for Android with Capacitor.",
   "license": "SEE LICENSE IN LICENSE",
